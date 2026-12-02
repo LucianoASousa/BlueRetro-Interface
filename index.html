@@ -57,6 +57,9 @@
 <header>
   <h1>BlueRetro Mapper</h1>
   <button id="btnConnect" class="primary">Conectar ao BlueRetro</button>
+  <label>Tipo de controle:
+    <select id="padType"><option value="ps4">PS4</option><option value="switch">Switch Pro</option></select>
+  </label>
   <label>Slot de controle:
     <select id="slot"></select>
   </label>
@@ -69,7 +72,7 @@
 
 <main>
   <section class="card">
-    <h2>Controle PS4 &rarr; GameCube</h2>
+    <h2 id="padTitle">Controle PS4 &rarr; GameCube</h2>
     <div class="note">Antes de conectar, <b>desligue/desconecte todos os controles</b> do BlueRetro e deixe o Wii/GameCube ligado.</div>
     <svg viewBox="0 0 760 470" id="pad">
       <!-- corpo -->
@@ -115,6 +118,7 @@
 </main>
 
 <script>
+const $ = id => document.getElementById(id);
 const UUID = [
   "56830f56-5180-fab0-314b-2fa176799a00","56830f56-5180-fab0-314b-2fa176799a01",
   "56830f56-5180-fab0-314b-2fa176799a02","56830f56-5180-fab0-314b-2fa176799a03",
@@ -159,10 +163,31 @@ const SRC_NAME = {
   7:'Para cima',6:'Para baixo',4:'Para a esquerda',5:'Para a direita',31:'Clique (R3)'
 };
 
+/* Tipos de controle: o BlueRetro usa índices genéricos de origem; aqui só muda o rótulo/desenho */
+const SWITCH_LABELS = {...PS4_LABELS, "16":"Y","17":"A","18":"B","19":"X","20":"+ (Mais)","21":"− (Menos)","22":"Home","23":"Capture","24":"ZL","25":"L","28":"ZR","29":"R"};
+const PADS = {
+  ps4:{title:'PS4', sym:{}, names:{}, src:PS4_LABELS},
+  switch:{title:'Switch Pro', src:SWITCH_LABELS,
+    sym:{L2:'ZL',R2:'ZR',L1:'L',R1:'R',TP:'Capture',SHARE:'−',OPTIONS:'+',PS:'⌂',TRI:'X',CIR:'A',CRO:'B',SQU:'Y'},
+    names:{L2:'ZL',R2:'ZR',L1:'L',R1:'R',TP:'Capture',SHARE:'Menos (−)',OPTIONS:'Mais (+)',PS:'Botão Home',TRI:'X',CIR:'A',CRO:'B',SQU:'Y'}}
+};
+let pad = 'ps4';
+try{ const sv=localStorage.getItem('br-pad'); if(sv in PADS) pad=sv; }catch(_){}
+const kname = k => PADS[pad].names[k] || KEYS[k].name;
+
+function applyPad(){
+  $('padType').value = pad;
+  $('padTitle').innerHTML = 'Controle '+PADS[pad].title+' &rarr; GameCube';
+  for(const g of document.querySelectorAll('.hit')){
+    const t = g.querySelector('.sym');
+    if(t.dataset.orig===undefined) t.dataset.orig = t.textContent;
+    t.textContent = PADS[pad].sym[g.dataset.key] ?? t.dataset.orig;
+  }
+}
+
 const DEFAULT_ROW = {max:100,thres:50,dz:135,turbo:0,scaling:0,diag:0,destId:0};
 
 let svc=null, rows=[], original=[], slot=0, selKey=null;
-const $ = id => document.getElementById(id);
 const log = m => { const l=$('log'); l.textContent += m+'\n'; l.scrollTop=l.scrollHeight; };
 
 for (let i=0;i<12;i++){ const o=document.createElement('option'); o.value=i; o.textContent='Controle '+(i+1); $('slot').appendChild(o); }
@@ -247,7 +272,7 @@ async function save(){
     original = rows.map(r=>({...r}));
     log('Salvo! Reconecte o controle para testar.');
     refresh();
-    alert('Salvo no adaptador. Desligue e religue o controle PS4 para testar.');
+    alert('Salvo no adaptador. Desligue e religue o controle '+PADS[pad].title+' para testar.');
   }catch(e){ log('Erro ao gravar: '+(e.message||e)); alert('Erro ao gravar: '+(e.message||e)); }
 }
 
@@ -299,7 +324,7 @@ function refresh(){
     g.classList.toggle('mod', isModified(k));
   }
   const changed = Object.keys(KEYS).filter(isModified);
-  $('diff').textContent = changed.length ? ('Não salvo: '+changed.map(k=>KEYS[k].name).join(', ')) : '';
+  $('diff').textContent = changed.length ? ('Não salvo: '+changed.map(kname).join(', ')) : '';
   $('btnSave').disabled = !svc || !changed.length;
   $('btnUndo').disabled = !changed.length;
   renderPanel();
@@ -312,20 +337,20 @@ function renderPanel(){
   const k = KEYS[selKey];
   const multi = k.srcs.length > 1;
   p.innerHTML = '';
-  if(multi){ const t=document.createElement('div'); t.className='src'; t.textContent=k.name; p.appendChild(t); }
+  if(multi){ const t=document.createElement('div'); t.className='src'; t.textContent=kname(selKey); p.appendChild(t); }
   for(const src of k.srcs){
     const cur = destsOf(rows, src);
     const expanded = !multi || openSrc === src;
     const row = document.createElement('div'); row.className='row';
     const title = document.createElement('div'); title.className='src';
-    const label = multi ? (SRC_NAME[src]||'') : k.name;
+    const label = multi ? (SRC_NAME[src]||'') : kname(selKey);
     const sum = cur.length ? cur.map(gcName).join(' + ') : 'sem função';
     if(multi){
       title.style.cssText='cursor:pointer;display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:'+(expanded?'var(--btnhi)':'var(--btn)');
       title.innerHTML = '<span>'+label+'</span><span style="color:var(--ok);font-weight:500">'+sum+'</span>';
       title.onclick = ()=>{ openSrc = expanded ? null : src; renderPanel(); };
     } else {
-      title.innerHTML = label + ' <small>(PS4: '+(PS4_LABELS[src]||src)+')</small>';
+      title.innerHTML = label + ' <small>('+PADS[pad].title+': '+(PADS[pad].src[src]||src)+')</small>';
     }
     row.appendChild(title);
     if(expanded){
@@ -356,6 +381,7 @@ function setStatus(t,on){ const s=$('status'); s.textContent=t; s.className = on
 function enable(on){ $('btnPreset').disabled=!on; $('btnBackup').disabled=!on; if(!on) $('btnSave').disabled=true; }
 
 document.querySelectorAll('.hit').forEach(g=>g.addEventListener('click',()=>{ selKey=g.dataset.key; openSrc=null; refresh(); }));
+$('padType').onchange = ()=>{ pad=$('padType').value; try{localStorage.setItem('br-pad',pad);}catch(_){} applyPad(); refresh(); };
 $('btnConnect').onclick = connect;
 $('btnPreset').onclick = applyPreset;
 $('btnSave').onclick = save;
@@ -365,6 +391,7 @@ $('btnBackup').onclick = ()=>{
   const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='blueretro-backup-controle'+(slot+1)+'.json'; a.click();
 };
 $('slot').onchange = async ()=>{ if(svc){ try{ await loadSlot(Number($('slot').value)); }catch(e){ log('Erro: '+e.message); } } };
+applyPad();
 refresh();
 </script>
 </body>
