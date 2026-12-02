@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlueRetro Mapper</title>
+<style>
+  :root{
+    --bg:#14161b; --panel:#1d2027; --line:#2b3039; --text:#e8eaee; --muted:#8b93a1;
+    --accent:#4f8cff; --ok:#3ecf8e; --warn:#f5a524; --btn:#2a2f3a; --btnhi:#3a4152;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+  header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{font-size:17px;margin:0 8px 0 0}
+  button{font:inherit;color:var(--text);background:var(--btn);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer}
+  button:hover:not(:disabled){background:var(--btnhi)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.ok{background:var(--ok);border-color:var(--ok);color:#06210f;font-weight:600}
+  select{font:inherit;color:var(--text);background:var(--btn);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+  #status{margin-left:auto;font-size:13px;color:var(--muted)}
+  #status.on{color:var(--ok)}
+  main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:20px;padding:20px;max-width:1280px;margin:0 auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .card h2{font-size:14px;margin:0 0 10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+  svg{width:100%;height:auto;display:block}
+  .hit{cursor:pointer}
+  .hit .shape{fill:#2c313c;stroke:#4a5263;stroke-width:2;transition:fill .12s,stroke .12s}
+  .hit:hover .shape{fill:#394052}
+  .hit.sel .shape{stroke:var(--accent);stroke-width:4;fill:#26344f}
+  .hit.mod .shape{stroke:var(--warn)}
+  .hit.sel.mod .shape{stroke:var(--accent)}
+  .body{fill:#1f232b;stroke:#3a4150;stroke-width:3}
+  .sym{fill:#cfd5e0;font-size:15px;font-weight:700;text-anchor:middle;pointer-events:none}
+  .dst{fill:var(--ok);font-size:12px;font-weight:600;text-anchor:middle;pointer-events:none}
+  .small .sym{font-size:11px}
+  .small .dst{font-size:10px}
+  .hint{color:var(--muted);font-size:13px;margin:6px 0 0}
+  .row{margin:0 0 16px}
+  .row .src{font-weight:600;margin-bottom:6px}
+  .row .src small{color:var(--muted);font-weight:400}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+  .chip{padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:var(--btn);cursor:pointer;font-size:13px;user-select:none}
+  .chip:hover{background:var(--btnhi)}
+  .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .grp{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:8px 0 4px}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  #log{white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--muted);max-height:160px;overflow:auto;margin:10px 0 0}
+  .empty{color:var(--muted);padding:30px 6px;text-align:center}
+  .note{background:#2a2416;border:1px solid #5a4a1c;color:#f3d58a;border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:12px}
+  .diff{font-size:13px;color:var(--warn);margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>BlueRetro Mapper</h1>
+  <button id="btnConnect" class="primary">Conectar ao BlueRetro</button>
+  <label>Slot de controle:
+    <select id="slot"></select>
+  </label>
+  <button id="btnPreset" disabled>Aplicar meu layout</button>
+  <button id="btnUndo" disabled>Desfazer mudanças</button>
+  <button id="btnBackup" disabled>Baixar backup</button>
+  <button id="btnSave" class="ok" disabled>Salvar no adaptador</button>
+  <span id="status">Desconectado</span>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Controle PS4 &rarr; GameCube</h2>
+    <div class="note">Antes de conectar, <b>desligue/desconecte todos os controles</b> do BlueRetro e deixe o Wii/GameCube ligado.</div>
+    <svg viewBox="0 0 760 470" id="pad">
+      <!-- corpo -->
+      <path class="body" d="M150 150 C150 112 220 104 262 112 L498 112 C540 104 610 112 610 150 C642 262 652 396 602 420 C560 438 520 384 490 342 L270 342 C240 384 200 438 158 420 C108 396 118 262 150 150 Z"/>
+
+      <!-- gatilhos / ombros -->
+      <g class="hit" data-key="L2"><rect class="shape" x="170" y="34" width="110" height="44" rx="16"/><text class="sym" x="225" y="54">L2</text><text class="dst" x="225" y="70" data-dst="L2"></text></g>
+      <g class="hit" data-key="R2"><rect class="shape" x="480" y="34" width="110" height="44" rx="16"/><text class="sym" x="535" y="54">R2</text><text class="dst" x="535" y="70" data-dst="R2"></text></g>
+      <g class="hit" data-key="L1"><rect class="shape" x="160" y="84" width="130" height="30" rx="12"/><text class="sym" x="225" y="104">L1</text><text class="dst" x="225" y="127" data-dst="L1"></text></g>
+      <g class="hit" data-key="R1"><rect class="shape" x="470" y="84" width="130" height="30" rx="12"/><text class="sym" x="535" y="104">R1</text><text class="dst" x="535" y="127" data-dst="R1"></text></g>
+
+      <!-- centro -->
+      <g class="hit small" data-key="TP"><rect class="shape" x="300" y="130" width="160" height="66" rx="12"/><text class="sym" x="380" y="158">TouchPad</text><text class="dst" x="380" y="176" data-dst="TP"></text></g>
+      <g class="hit small" data-key="SHARE"><rect class="shape" x="262" y="136" width="30" height="42" rx="8"/><text class="sym" x="277" y="154">SH</text><text class="dst" x="277" y="170" data-dst="SHARE"></text></g>
+      <g class="hit small" data-key="OPTIONS"><rect class="shape" x="468" y="136" width="30" height="42" rx="8"/><text class="sym" x="483" y="154">OP</text><text class="dst" x="483" y="170" data-dst="OPTIONS"></text></g>
+      <g class="hit small" data-key="PS"><circle class="shape" cx="380" cy="244" r="22"/><text class="sym" x="380" y="248">PS</text><text class="dst" x="380" y="272" data-dst="PS"></text></g>
+
+      <!-- D-pad -->
+      <g class="hit" data-key="DU"><rect class="shape" x="214" y="160" width="32" height="36" rx="6"/><text class="sym" x="230" y="184">▲</text><text class="dst" x="230" y="154" data-dst="DU"></text></g>
+      <g class="hit" data-key="DD"><rect class="shape" x="214" y="204" width="32" height="36" rx="6"/><text class="sym" x="230" y="228">▼</text><text class="dst" x="230" y="256" data-dst="DD"></text></g>
+      <g class="hit" data-key="DL"><rect class="shape" x="176" y="182" width="36" height="32" rx="6"/><text class="sym" x="194" y="204">◀</text><text class="dst" x="194" y="228" data-dst="DL" style="display:none"></text></g>
+      <g class="hit" data-key="DR"><rect class="shape" x="248" y="182" width="36" height="32" rx="6"/><text class="sym" x="266" y="204">▶</text><text class="dst" x="266" y="228" data-dst="DR" style="display:none"></text></g>
+
+      <!-- botões -->
+      <g class="hit" data-key="TRI"><circle class="shape" cx="530" cy="166" r="21"/><text class="sym" x="530" y="171">△</text><text class="dst" x="530" y="150" data-dst="TRI"></text></g>
+      <g class="hit" data-key="CIR"><circle class="shape" cx="572" cy="206" r="21"/><text class="sym" x="572" y="211">○</text><text class="dst" x="610" y="210" data-dst="CIR"></text></g>
+      <g class="hit" data-key="CRO"><circle class="shape" cx="530" cy="246" r="21"/><text class="sym" x="530" y="251">✕</text><text class="dst" x="530" y="282" data-dst="CRO"></text></g>
+      <g class="hit" data-key="SQU"><circle class="shape" cx="488" cy="206" r="21"/><text class="sym" x="488" y="211">□</text><text class="dst" x="452" y="210" data-dst="SQU"></text></g>
+
+      <!-- analógicos -->
+      <g class="hit" data-key="LS"><circle class="shape" cx="300" cy="300" r="38"/><text class="sym" x="300" y="305">L-stick</text></g>
+      <g class="hit" data-key="RS"><circle class="shape" cx="460" cy="300" r="38"/><text class="sym" x="460" y="305">R-stick</text></g>
+    </svg>
+    <p class="hint">Clique num botão do controle. Botões com contorno laranja foram alterados e ainda não foram salvos. Em verde está o que cada botão vira no GameCube.</p>
+    <pre id="log"></pre>
+  </section>
+
+  <section class="card">
+    <h2>Destino no GameCube</h2>
+    <div id="panel"><div class="empty">Conecte ao BlueRetro e clique em um botão do controle.</div></div>
+    <div class="diff" id="diff"></div>
+  </section>
+</main>
+
+<script>
+const UUID = [
+  "56830f56-5180-fab0-314b-2fa176799a00","56830f56-5180-fab0-314b-2fa176799a01",
+  "56830f56-5180-fab0-314b-2fa176799a02","56830f56-5180-fab0-314b-2fa176799a03",
+  "56830f56-5180-fab0-314b-2fa176799a04","56830f56-5180-fab0-314b-2fa176799a05"
+];
+
+/* Nomes do GameCube (dest) e PS4 (origem), tirados do blueretro.io */
+const GC_LABELS = {"0": "Left stick left", "1": "Left stick right", "2": "Left stick down", "3": "Left stick up", "4": "Right stick left", "5": "Right stick right", "6": "Right stick down", "7": "Right stick up", "8": "D-pad left", "9": "D-pad right", "10": "D-pad down", "11": "D-pad up", "16": "B", "17": "X", "18": "A", "19": "Y", "20": "Start", "24": "Analog L", "25": "Z", "26": "Digital L", "28": "Analog R", "29": "Z", "30": "Digital R"};
+const PS4_LABELS = {"0": "Left stick left", "1": "Left stick right", "2": "Left stick down", "3": "Left stick up", "4": "Right stick left", "5": "Right stick right", "6": "Right stick down", "7": "Right stick up", "8": "D-pad left", "9": "D-pad right", "10": "D-pad down", "11": "D-pad up", "16": "Square", "17": "Circle", "18": "X", "19": "Triangle", "20": "OPTIONS", "21": "SHARE", "22": "PS", "23": "TouchPad", "24": "L2", "25": "L1", "27": "L3", "28": "R2", "29": "R1", "31": "R3"};
+
+const GC_NAME_PT = {
+  16:'B',17:'X',18:'A',19:'Y',20:'Start',
+  24:'L analógico',26:'L clique',28:'R analógico',30:'R clique',29:'Z',25:'Z (alt.)',
+  8:'← Direcional',9:'→ Direcional',10:'↓ Direcional',11:'↑ Direcional',
+  0:'Analógico ←',1:'Analógico →',2:'Analógico ↓',3:'Analógico ↑',
+  4:'C-stick ←',5:'C-stick →',6:'C-stick ↓',7:'C-stick ↑'
+};
+const gcName = d => GC_NAME_PT[d] || GC_LABELS[d] || ('#'+d);
+const GC_GROUPS = [
+  ['Botões', [18,16,17,19,20]],
+  ['Gatilhos e Z', [24,26,28,30,29,25]],
+  ['Direcional', [11,10,8,9]],
+  ['Analógico', [3,2,0,1]],
+  ['C-stick', [7,6,4,5]]
+];
+
+/* Cada botão desenhado -> quais origens (índices BlueRetro) ele controla */
+const KEYS = {
+  L2:{name:'L2', srcs:[24]}, R2:{name:'R2', srcs:[28]},
+  L1:{name:'L1', srcs:[25]}, R1:{name:'R1', srcs:[29]},
+  TP:{name:'TouchPad', srcs:[23]}, SHARE:{name:'SHARE', srcs:[21]},
+  OPTIONS:{name:'OPTIONS', srcs:[20]}, PS:{name:'Botão PS', srcs:[22]},
+  DU:{name:'Direcional ↑', srcs:[11]}, DD:{name:'Direcional ↓', srcs:[10]},
+  DL:{name:'Direcional ←', srcs:[8]}, DR:{name:'Direcional →', srcs:[9]},
+  TRI:{name:'Triângulo', srcs:[19]}, CIR:{name:'Bolinha', srcs:[17]},
+  CRO:{name:'X', srcs:[18]}, SQU:{name:'Quadrado', srcs:[16]},
+  LS:{name:'Analógico esquerdo', srcs:[3,2,0,1,27]},
+  RS:{name:'Analógico direito', srcs:[7,6,4,5,31]}
+};
+const SRC_NAME = {
+  3:'Para cima',2:'Para baixo',0:'Para a esquerda',1:'Para a direita',27:'Clique (L3)',
+  7:'Para cima',6:'Para baixo',4:'Para a esquerda',5:'Para a direita',31:'Clique (R3)'
+};
+
+const DEFAULT_ROW = {max:100,thres:50,dz:135,turbo:0,scaling:0,diag:0,destId:0};
+
+let svc=null, rows=[], original=[], slot=0, selKey=null;
+const $ = id => document.getElementById(id);
+const log = m => { const l=$('log'); l.textContent += m+'\n'; l.scrollTop=l.scrollHeight; };
+
+for (let i=0;i<12;i++){ const o=document.createElement('option'); o.value=i; o.textContent='Controle '+(i+1); $('slot').appendChild(o); }
+
+/* ---------- Bluetooth ---------- */
+async function connect(){
+  if(!navigator.bluetooth){ alert('Este navegador não tem Web Bluetooth. Use o Google Chrome ou o Edge.'); return; }
+  try{
+    log('Procurando BlueRetro...');
+    const dev = await navigator.bluetooth.requestDevice({filters:[{namePrefix:'BlueRetro'}], optionalServices:[UUID[0]]});
+    dev.addEventListener('gattserverdisconnected', ()=>{ svc=null; setStatus('Desconectado',false); log('Desconectado.'); enable(false); });
+    log('Conectando em '+dev.name+'...');
+    const srv = await dev.gatt.connect();
+    svc = await srv.getPrimaryService(UUID[0]);
+    setStatus('Conectado a '+dev.name, true);
+    await loadSlot(Number($('slot').value));
+    enable(true);
+  }catch(e){ log('Erro: '+(e.message||e)); setStatus('Erro ao conectar',false); }
+}
+
+async function readInput(id){
+  const ctrl = await svc.getCharacteristic(UUID[4]);
+  const data = await svc.getCharacteristic(UUID[5]);
+  const cfg = new Uint8Array(2100);
+  let off = 0;
+  for(;;){
+    await ctrl.writeValue(new Uint16Array([id, off]));
+    const v = await data.readValue();
+    cfg.set(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), off);
+    if (v.byteLength === 512) off += 512; else break;
+  }
+  return cfg;
+}
+
+function parse(cfg){
+  const n = cfg[2], out = [];
+  let j = 3;
+  for(let i=0;i<n;i++){
+    out.push({src:cfg[j],dest:cfg[j+1],destId:cfg[j+2],max:cfg[j+3],thres:cfg[j+4],dz:cfg[j+5],turbo:cfg[j+6],scaling:cfg[j+7]&0xF,diag:cfg[j+7]>>4});
+    j += 8;
+  }
+  return out;
+}
+
+function serialize(list){
+  const cfg = new Uint8Array(3 + list.length*8);
+  cfg[2] = list.length;
+  let j = 3;
+  for(const r of list){
+    cfg[j++]=r.src; cfg[j++]=r.dest; cfg[j++]=r.destId; cfg[j++]=r.max; cfg[j++]=r.thres;
+    cfg[j++]=r.dz; cfg[j++]=r.turbo; cfg[j++]=(r.scaling&0xF)|((r.diag&0xF)<<4);
+  }
+  return cfg;
+}
+
+async function writeInput(id, cfg){
+  const ctrl = await svc.getCharacteristic(UUID[4]);
+  const data = await svc.getCharacteristic(UUID[5]);
+  for(let off=0; off<cfg.byteLength; off+=512){
+    await ctrl.writeValue(new Uint16Array([id, off]));
+    await data.writeValue(new DataView(cfg.buffer, off, Math.min(512, cfg.byteLength-off)));
+  }
+}
+
+async function loadSlot(id){
+  log('Lendo configuração do controle '+(id+1)+'...');
+  const cfg = await readInput(id);
+  rows = parse(cfg);
+  original = rows.map(r=>({...r}));
+  slot = id;
+  try{ localStorage.setItem('br-backup-'+id, JSON.stringify(original)); }catch(_){}
+  log('Lidas '+rows.length+' linhas de mapeamento.');
+  refresh();
+}
+
+async function save(){
+  if(!svc) return;
+  if(!confirm('Gravar o novo mapeamento no BlueRetro (controle '+(slot+1)+')?\n\nUm backup do mapeamento atual já está guardado e você pode baixá-lo.')) return;
+  try{
+    log('Gravando...');
+    await writeInput(slot, serialize(rows));
+    original = rows.map(r=>({...r}));
+    log('Salvo! Reconecte o controle para testar.');
+    refresh();
+    alert('Salvo no adaptador. Desligue e religue o controle PS4 para testar.');
+  }catch(e){ log('Erro ao gravar: '+(e.message||e)); alert('Erro ao gravar: '+(e.message||e)); }
+}
+
+/* ---------- Modelo ---------- */
+const destsOf = (list, src) => list.filter(r=>r.src===src).map(r=>r.dest);
+
+function setDests(src, dests){
+  const old = rows.filter(r=>r.src===src);
+  const tpl = old[0] ? {...old[0]} : {...DEFAULT_ROW};
+  const keepUnknown = old.filter(r=>!(r.dest in GC_NAME_PT) && !(r.dest in GC_LABELS)).map(r=>r.dest);
+  rows = rows.filter(r=>r.src!==src);
+  const all = [...new Set([...dests, ...keepUnknown])];
+  for(const d of all){
+    const prev = old.find(r=>r.dest===d);
+    rows.push({...tpl, ...(prev||{}), src, dest:d});
+  }
+}
+
+function applyPreset(){
+  setDests(28, [29]);        /* R2 -> Z */
+  setDests(29, [28, 30]);    /* R1 -> R (analógico + clique) */
+  setDests(25, [24, 26]);    /* L1 -> L (analógico + clique) */
+  log('Layout aplicado: R2→Z, R1→R, L1→L. Falta salvar.');
+  refresh();
+}
+
+/* ---------- UI ---------- */
+function summaryFor(key){
+  const src = KEYS[key].srcs[0];
+  const d = destsOf(rows, src);
+  if(!d.length) return '—';
+  return d.map(gcName).join(' + ');
+}
+function isModified(key){
+  return KEYS[key].srcs.some(s=>{
+    const a = destsOf(rows,s).slice().sort().join(','), b = destsOf(original,s).slice().sort().join(',');
+    return a!==b;
+  });
+}
+
+function refresh(){
+  for(const el of document.querySelectorAll('[data-dst]')){
+    const k = el.dataset.dst;
+    el.textContent = (k==='LS'||k==='RS') ? '' : summaryFor(k);
+  }
+  for(const g of document.querySelectorAll('.hit')){
+    const k = g.dataset.key;
+    g.classList.toggle('sel', k===selKey);
+    g.classList.toggle('mod', isModified(k));
+  }
+  const changed = Object.keys(KEYS).filter(isModified);
+  $('diff').textContent = changed.length ? ('Não salvo: '+changed.map(k=>KEYS[k].name).join(', ')) : '';
+  $('btnSave').disabled = !svc || !changed.length;
+  $('btnUndo').disabled = !changed.length;
+  renderPanel();
+}
+
+let openSrc = null;
+function renderPanel(){
+  const p = $('panel');
+  if(!selKey){ p.innerHTML = '<div class="empty">'+(svc?'Clique em um botão do controle.':'Conecte ao BlueRetro e clique em um botão do controle.')+'</div>'; return; }
+  const k = KEYS[selKey];
+  const multi = k.srcs.length > 1;
+  p.innerHTML = '';
+  if(multi){ const t=document.createElement('div'); t.className='src'; t.textContent=k.name; p.appendChild(t); }
+  for(const src of k.srcs){
+    const cur = destsOf(rows, src);
+    const expanded = !multi || openSrc === src;
+    const row = document.createElement('div'); row.className='row';
+    const title = document.createElement('div'); title.className='src';
+    const label = multi ? (SRC_NAME[src]||'') : k.name;
+    const sum = cur.length ? cur.map(gcName).join(' + ') : 'sem função';
+    if(multi){
+      title.style.cssText='cursor:pointer;display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:'+(expanded?'var(--btnhi)':'var(--btn)');
+      title.innerHTML = '<span>'+label+'</span><span style="color:var(--ok);font-weight:500">'+sum+'</span>';
+      title.onclick = ()=>{ openSrc = expanded ? null : src; renderPanel(); };
+    } else {
+      title.innerHTML = label + ' <small>(PS4: '+(PS4_LABELS[src]||src)+')</small>';
+    }
+    row.appendChild(title);
+    if(expanded){
+      for(const [gname, list] of GC_GROUPS){
+        const g = document.createElement('div'); g.className='grp'; g.textContent=gname; row.appendChild(g);
+        const chips = document.createElement('div'); chips.className='chips';
+        for(const d of list){
+          const c = document.createElement('span');
+          c.className = 'chip'+(cur.includes(d)?' on':'');
+          c.textContent = gcName(d);
+          c.onclick = ()=>{
+            const now = destsOf(rows, src);
+            setDests(src, now.includes(d) ? now.filter(x=>x!==d) : [...now, d]);
+            refresh();
+          };
+          chips.appendChild(c);
+        }
+        row.appendChild(chips);
+      }
+      const clear = document.createElement('button'); clear.textContent='Sem função'; clear.onclick=()=>{ setDests(src,[]); refresh(); };
+      row.appendChild(clear);
+    }
+    p.appendChild(row);
+  }
+}
+
+function setStatus(t,on){ const s=$('status'); s.textContent=t; s.className = on?'on':''; }
+function enable(on){ $('btnPreset').disabled=!on; $('btnBackup').disabled=!on; if(!on) $('btnSave').disabled=true; }
+
+document.querySelectorAll('.hit').forEach(g=>g.addEventListener('click',()=>{ selKey=g.dataset.key; openSrc=null; refresh(); }));
+$('btnConnect').onclick = connect;
+$('btnPreset').onclick = applyPreset;
+$('btnSave').onclick = save;
+$('btnUndo').onclick = ()=>{ rows = original.map(r=>({...r})); refresh(); };
+$('btnBackup').onclick = ()=>{
+  const blob = new Blob([JSON.stringify({slot, rows:original},null,2)],{type:'application/json'});
+  const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='blueretro-backup-controle'+(slot+1)+'.json'; a.click();
+};
+$('slot').onchange = async ()=>{ if(svc){ try{ await loadSlot(Number($('slot').value)); }catch(e){ log('Erro: '+e.message); } } };
+refresh();
+</script>
+</body>
+</html>
