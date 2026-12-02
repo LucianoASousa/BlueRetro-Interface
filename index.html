@@ -51,6 +51,24 @@
   .empty{color:var(--muted);padding:30px 6px;text-align:center}
   .note{background:#2a2416;border:1px solid #5a4a1c;color:#f3d58a;border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:12px}
   .diff{font-size:13px;color:var(--warn);margin-top:10px}
+  button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .side{display:flex;flex-direction:column;gap:20px;min-width:0}
+  .pform{display:flex;gap:8px;flex-wrap:wrap}
+  .pform label{width:100%;font-size:13px;color:var(--muted)}
+  .pform input{flex:1;min-width:0;font:inherit;color:var(--text);background:var(--btn);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+  .plist{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+  .plist li{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .plist li.empty{border:none;padding:14px 6px;justify-content:center}
+  .pinfo{flex:1;min-width:140px}
+  .pname{font-weight:600;overflow-wrap:anywhere}
+  .pmeta{font-size:12px;color:var(--muted)}
+  .pbtns{display:flex;gap:6px;flex-wrap:wrap}
+  .pbtns button{padding:5px 10px;font-size:13px}
+  button.danger:hover:not(:disabled){background:#4a2026;border-color:#7a2a33}
+  .pmsg{font-size:13px;margin:10px 0 0}
+  .pmsg:empty{display:none}
+  .pmsg.ok{color:var(--ok)}
+  .pmsg.err{color:#ff7b7b}
 </style>
 </head>
 <body>
@@ -110,11 +128,29 @@
     <pre id="log"></pre>
   </section>
 
-  <section class="card">
-    <h2>Destino no GameCube</h2>
-    <div id="panel"><div class="empty">Conecte ao BlueRetro e clique em um botão do controle.</div></div>
-    <div class="diff" id="diff"></div>
-  </section>
+  <div class="side">
+    <section class="card">
+      <h2>Destino no GameCube</h2>
+      <div id="panel"><div class="empty">Conecte ao BlueRetro e clique em um botão do controle.</div></div>
+      <div class="diff" id="diff"></div>
+    </section>
+
+    <section class="card">
+      <h2>Meus perfis</h2>
+      <form id="profileForm" class="pform">
+        <label for="profileName">Salvar o mapeamento da tela como perfil</label>
+        <input id="profileName" type="text" maxlength="40" placeholder="Nome, ex.: Mario Kart" autocomplete="off">
+        <button type="submit" id="btnProfileSave" disabled>Salvar perfil</button>
+      </form>
+      <p class="hint" id="profileHint">Conecte ao BlueRetro para salvar ou aplicar perfis. Importar e exportar funcionam sem conexão.</p>
+      <ul id="profileList" class="plist"></ul>
+      <div class="actions">
+        <button type="button" id="btnImport">Importar arquivo</button>
+        <input type="file" id="importFile" accept=".json,application/json" multiple hidden>
+      </div>
+      <p id="profileMsg" class="pmsg" role="status" aria-live="polite"></p>
+    </section>
+  </div>
 </main>
 
 <script>
@@ -299,6 +335,174 @@ function applyPreset(){
   refresh();
 }
 
+const PROFILE_KEY = 'br-profiles';
+const PROFILE_NAME_MAX = 40;
+const MAX_ROWS = 262; /* 3 + 8*262 bytes cabem nos 2100 que readInput reserva */
+const ROW_LIMITS = {src:255,dest:255,destId:255,max:255,thres:255,dz:255,turbo:255,scaling:15,diag:15};
+
+function cleanRows(list){
+  if(!Array.isArray(list) || !list.length) throw new Error('o arquivo não tem mapeamento');
+  if(list.length > MAX_ROWS) throw new Error('mapeamento grande demais ('+list.length+' linhas)');
+  return list.map((r,i)=>{
+    if(!r || typeof r!=='object') throw new Error('linha '+(i+1)+' inválida');
+    const out = {};
+    for(const [f,max] of Object.entries(ROW_LIMITS)){
+      const v = r[f];
+      if(!Number.isInteger(v) || v<0 || v>max) throw new Error('linha '+(i+1)+': valor inválido em "'+f+'"');
+      out[f] = v;
+    }
+    return out;
+  });
+}
+
+/* Aceita o formato de perfil {versao:1,...} e o backup antigo {slot, rows} */
+function profileFromData(data, fileName){
+  if(!data || typeof data!=='object' || Array.isArray(data)) throw new Error('não é um arquivo de perfil');
+  if(data.versao!==undefined && data.versao!==1) throw new Error('versão de arquivo não suportada ('+String(data.versao).slice(0,10)+')');
+  const rows = cleanRows(data.rows);
+  const fallback = String(fileName||'').replace(/\.json$/i,'').trim() || 'perfil';
+  const nome = ((typeof data.nome==='string' && data.nome.trim()) || fallback).slice(0,PROFILE_NAME_MAX);
+  const controle = typeof data.controle==='string' && Object.hasOwn(PADS, data.controle) ? data.controle : null;
+  const d = typeof data.criadoEm==='string' ? new Date(data.criadoEm) : null;
+  const criadoEm = d && !isNaN(d) ? d.toISOString() : new Date().toISOString();
+  return {nome, controle, criadoEm, rows};
+}
+
+function uniqueName(base, names){
+  if(!names.includes(base)) return base;
+  let i = 2;
+  while(names.includes(base+' ('+i+')')) i++;
+  return base+' ('+i+')';
+}
+
+const newId = () => Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+
+function loadProfiles(){
+  let list;
+  try{ list = JSON.parse(localStorage.getItem(PROFILE_KEY) || '[]'); }
+  catch(e){ console.warn('Não foi possível ler os perfis salvos:', e); return []; }
+  if(!Array.isArray(list)) return [];
+  return list.flatMap(p=>{
+    try{ return [{...profileFromData(p, 'perfil'), id: typeof p.id==='string' ? p.id : newId()}]; }
+    catch(e){ console.warn('Perfil salvo inválido ignorado:', e.message); return []; }
+  });
+}
+let profiles = loadProfiles();
+
+function profileMsg(text, ok){
+  const m = $('profileMsg');
+  m.textContent = text ? (ok?'✓ ':'✕ ')+text : '';
+  m.className = 'pmsg '+(ok?'ok':'err');
+}
+
+function commitProfiles(next){
+  try{ localStorage.setItem(PROFILE_KEY, JSON.stringify(next)); }
+  catch(e){
+    console.error(e);
+    profileMsg('Não foi possível salvar no navegador ('+(e.message||e)+'). Use Exportar para guardar em arquivo.', false);
+    return false;
+  }
+  profiles = next;
+  renderProfiles();
+  return true;
+}
+
+function saveProfile(ev){
+  ev.preventDefault();
+  if(!svc) return;
+  if(!rows.length){ profileMsg('O mapeamento da tela está vazio. Nada para salvar.', false); return; }
+  const nome = $('profileName').value.trim().slice(0,PROFILE_NAME_MAX);
+  if(!nome){ profileMsg('Dê um nome ao perfil.', false); $('profileName').focus(); return; }
+  const existing = profiles.find(p=>p.nome===nome);
+  if(existing && !confirm('Já existe um perfil "'+nome+'". Substituir?')) return;
+  const p = {id: existing ? existing.id : newId(), nome, controle: pad, criadoEm: new Date().toISOString(), rows: cleanRows(rows)};
+  const next = existing ? profiles.map(x=>x.id===p.id ? p : x) : [...profiles, p];
+  if(!commitProfiles(next)) return;
+  $('profileName').value = '';
+  profileMsg('Perfil "'+nome+'" salvo neste navegador.', true);
+}
+
+function applyProfile(p){
+  if(!svc) return;
+  rows = p.rows.map(r=>({...r}));
+  log('Perfil "'+p.nome+'" aplicado no controle '+(slot+1)+'. Falta salvar.');
+  profileMsg('Perfil "'+p.nome+'" aplicado. Confira e clique em Salvar no adaptador.', true);
+  refresh();
+}
+
+function downloadJson(data, fileName){
+  const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=fileName; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+}
+
+function exportProfile(p){
+  const slug = p.nome.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'perfil';
+  downloadJson({versao:1, nome:p.nome, controle:p.controle, criadoEm:p.criadoEm, rows:p.rows}, 'blueretro-perfil-'+slug+'.json');
+  profileMsg('Arquivo do perfil "'+p.nome+'" baixado.', true);
+}
+
+function deleteProfile(p){
+  if(!confirm('Excluir o perfil "'+p.nome+'" deste navegador?')) return;
+  if(commitProfiles(profiles.filter(x=>x.id!==p.id))) profileMsg('Perfil "'+p.nome+'" excluído.', true);
+}
+
+async function importFiles(files){
+  const btn = $('btnImport');
+  btn.disabled = true; btn.textContent = 'Importando...';
+  const next = profiles.slice(), added = [], errors = [];
+  for(const f of files){
+    try{
+      if(f.size > 200*1024) throw new Error('arquivo grande demais');
+      let data;
+      try{ data = JSON.parse(await f.text()); }catch(_){ throw new Error('não é um arquivo JSON válido'); }
+      const p = profileFromData(data, f.name);
+      p.nome = uniqueName(p.nome, next.map(x=>x.nome));
+      next.push({...p, id:newId()});
+      added.push(p.nome);
+    }catch(e){ errors.push(f.name+': '+e.message); }
+  }
+  btn.disabled = false; btn.textContent = 'Importar arquivo';
+  $('importFile').value = '';
+  if(added.length && !commitProfiles(next)) return;
+  const okText = added.length===1 ? 'Perfil "'+added[0]+'" importado.' : added.length ? added.length+' perfis importados.' : '';
+  if(errors.length) profileMsg((okText ? okText+' ' : '')+'Não importado: '+errors.join('; '), false);
+  else profileMsg(okText, true);
+}
+
+function renderProfiles(){
+  $('btnProfileSave').disabled = !svc;
+  $('profileHint').hidden = !!svc;
+  const ul = $('profileList');
+  ul.innerHTML = '';
+  if(!profiles.length){
+    const li = document.createElement('li'); li.className='empty';
+    li.textContent = 'Nenhum perfil salvo ainda.';
+    ul.appendChild(li);
+    return;
+  }
+  const btn = (text, label, fn, extra) => {
+    const b = document.createElement('button'); b.type='button'; b.textContent=text;
+    b.setAttribute('aria-label', label); b.onclick=fn;
+    if(extra) b.className=extra;
+    return b;
+  };
+  for(const p of profiles.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))){
+    const li = document.createElement('li');
+    const info = document.createElement('div'); info.className='pinfo';
+    const name = document.createElement('div'); name.className='pname'; name.textContent=p.nome;
+    const meta = document.createElement('div'); meta.className='pmeta';
+    meta.textContent = [PADS[p.controle]?.title, p.rows.length+(p.rows.length===1?' linha':' linhas'), new Date(p.criadoEm).toLocaleDateString('pt-BR')].filter(Boolean).join(' · ');
+    info.append(name, meta);
+    const btns = document.createElement('div'); btns.className='pbtns';
+    const apply = btn('Aplicar', 'Aplicar o perfil '+p.nome, ()=>applyProfile(p));
+    apply.disabled = !svc;
+    btns.append(apply, btn('Exportar', 'Exportar o perfil '+p.nome, ()=>exportProfile(p)), btn('Excluir', 'Excluir o perfil '+p.nome, ()=>deleteProfile(p), 'danger'));
+    li.append(info, btns);
+    ul.appendChild(li);
+  }
+}
+
 /* ---------- UI ---------- */
 function summaryFor(key){
   const src = KEYS[key].srcs[0];
@@ -378,7 +582,7 @@ function renderPanel(){
 }
 
 function setStatus(t,on){ const s=$('status'); s.textContent=t; s.className = on?'on':''; }
-function enable(on){ $('btnPreset').disabled=!on; $('btnBackup').disabled=!on; if(!on) $('btnSave').disabled=true; }
+function enable(on){ $('btnPreset').disabled=!on; $('btnBackup').disabled=!on; if(!on) $('btnSave').disabled=true; renderProfiles(); }
 
 document.querySelectorAll('.hit').forEach(g=>g.addEventListener('click',()=>{ selKey=g.dataset.key; openSrc=null; refresh(); }));
 $('padType').onchange = ()=>{ pad=$('padType').value; try{localStorage.setItem('br-pad',pad);}catch(_){} applyPad(); refresh(); };
@@ -386,13 +590,14 @@ $('btnConnect').onclick = connect;
 $('btnPreset').onclick = applyPreset;
 $('btnSave').onclick = save;
 $('btnUndo').onclick = ()=>{ rows = original.map(r=>({...r})); refresh(); };
-$('btnBackup').onclick = ()=>{
-  const blob = new Blob([JSON.stringify({slot, rows:original},null,2)],{type:'application/json'});
-  const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='blueretro-backup-controle'+(slot+1)+'.json'; a.click();
-};
+$('btnBackup').onclick = ()=> downloadJson({slot, rows:original}, 'blueretro-backup-controle'+(slot+1)+'.json');
+$('profileForm').onsubmit = saveProfile;
+$('btnImport').onclick = ()=> $('importFile').click();
+$('importFile').onchange = ()=> importFiles([...$('importFile').files]);
 $('slot').onchange = async ()=>{ if(svc){ try{ await loadSlot(Number($('slot').value)); }catch(e){ log('Erro: '+e.message); } } };
 applyPad();
 refresh();
+renderProfiles();
 </script>
 </body>
 </html>

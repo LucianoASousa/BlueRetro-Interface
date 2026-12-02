@@ -9,6 +9,7 @@ Página web de arquivo único para remapear os botões de um controle (PS4 ou Sw
 - Mostra o controle escolhido e o que cada botão vira no GameCube
 - Aplica um layout pronto (**Aplicar meu layout**)
 - **Desfazer mudanças**, **Baixar backup** e **Salvar no adaptador**
+- **Meus perfis**: guarda mapeamentos com nome no navegador para reaplicar depois, e exporta ou importa cada perfil como arquivo `.json`
 - Botões alterados e ainda não salvos ficam destacados em laranja
 
 ## Requisitos
@@ -41,6 +42,13 @@ O mapeamento do BlueRetro usa índices genéricos de botão, então o seletor s�
 | PS / TouchPad | Home / Capture |
 
 O botão Capture é mapeado pelo mesmo índice do TouchPad; confira no seu controle se ele responde.
+
+## Perfis
+
+- **Salvar perfil** guarda no navegador o mapeamento que está na tela, inclusive mudanças ainda não gravadas no adaptador. O tipo de controle escolhido fica registrado só como informação.
+- **Aplicar** substitui o mapeamento do slot selecionado na tela. Nada vai para o adaptador até você clicar em **Salvar no adaptador**. Um perfil pode ser aplicado em qualquer slot.
+- **Exportar** baixa o perfil como `blueretro-perfil-<nome>.json`. **Importar arquivo** aceita esses arquivos e também os backups gerados por **Baixar backup**. Arquivos com valores fora do esperado são recusados com uma mensagem.
+- Os perfis ficam no armazenamento local do navegador: limpar os dados do site apaga todos eles, e abrir a página por `file://` ou por `http://localhost` mostra listas separadas. Exporte os perfis que quiser manter.
 
 ## Dicas
 
